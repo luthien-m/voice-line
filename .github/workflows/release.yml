@@ -1,0 +1,63 @@
+name: Android APK
+on:
+  release:
+    types: [published]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with: {gradle-version: '8.9'}
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - run: gradle --no-daemon testDebugUnitTest lintDebug assembleDebug
+
+  release:
+    if: github.event_name == 'release' && github.event.action == 'published'
+    needs: check
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with: {gradle-version: '8.9', cache-disabled: true}
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Build and verify signed APK
+        env:
+          APK_KEYSTORE_B64: ${{ secrets.APK_KEYSTORE_B64 }}
+          APK_KEYSTORE_PASSWORD: ${{ secrets.APK_KEYSTORE_PASSWORD }}
+          APK_VERSION_CODE: ${{ github.run_number }}
+          APK_VERSION_NAME: ${{ github.event.release.tag_name }}
+        shell: bash
+        run: |
+          if [[ -z "$APK_KEYSTORE_B64" || -z "$APK_KEYSTORE_PASSWORD" ]]; then
+            echo 'Missing APK signing secrets' >&2
+            exit 1
+          fi
+          umask 077
+          export APK_KEYSTORE_FILE="$RUNNER_TEMP/voice-line.p12"
+          trap 'rm -f "$APK_KEYSTORE_FILE"' EXIT
+          printf '%s' "$APK_KEYSTORE_B64" | base64 --decode > "$APK_KEYSTORE_FILE"
+          unset APK_KEYSTORE_B64
+          gradle --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk voice-line.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs voice-line.apk
+          sha256sum voice-line.apk > voice-line.apk.sha256
+      - name: Attach APK to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload --repo "$GITHUB_REPOSITORY" --clobber -- "$TAG" voice-line.apk voice-line.apk.sha256
