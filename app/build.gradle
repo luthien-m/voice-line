@@ -1,0 +1,26 @@
+plugins { id 'com.android.application' version '8.7.3' }
+android {
+    namespace 'com.voiceline.app'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+    defaultConfig {
+        applicationId 'com.voiceline.app'
+        minSdk 31
+        targetSdk 35
+        versionCode = Integer.parseInt(System.getenv('APK_VERSION_CODE') ?: '1')
+        versionName = System.getenv('APK_VERSION_NAME') ?: '0.1.0'
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    if (System.getenv('APK_KEYSTORE_FILE')) {
+        signingConfigs {
+            release {
+                storeFile file(System.getenv('APK_KEYSTORE_FILE'))
+                storePassword System.getenv('APK_KEYSTORE_PASSWORD')
+                keyAlias 'voice-line'
+                keyPassword System.getenv('APK_KEYSTORE_PASSWORD')
+            }
+        }
+        buildTypes.release.signingConfig signingConfigs.release
+    }
+}
+dependencies { testImplementation 'junit:junit:4.13.2'; testImplementation 'org.json:json:20240303' }
